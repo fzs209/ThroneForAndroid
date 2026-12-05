@@ -45,6 +45,7 @@ class VpnService : BaseVpnService(),
     override suspend fun startProcesses() {
         DataStore.vpnService = this
         super.startProcesses() // launch proxy instance
+        VpnTrafficProbe.start(this)
         if (DataStore.acquireWakeLock) {
             if (wakeLock == null) {
                 wakeLock = SagerNet.power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nettest:vpn")
@@ -60,6 +61,7 @@ class VpnService : BaseVpnService(),
 
     @Suppress("EXPERIMENTAL_API_USAGE")
     override suspend fun killProcesses(): Throwable? {
+        VpnTrafficProbe.stop()
         val currentConnection = conn
         var cleanupError: Throwable? = null
         Logs.i(
