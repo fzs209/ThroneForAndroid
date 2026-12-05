@@ -15,6 +15,7 @@ jobs:
         uses: ./.github/actions/android-build
         with:
           tasks: app:assembleOssDebug
+          sign: 'true'
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
