@@ -107,6 +107,8 @@
     <string name="metered_summary">Hint system to treat VPN as metered</string>
     <string name="allow_bypass">Allow apps to bypass VPN</string>
     <string name="allow_bypass_summary">Apps that ask can connect outside the VPN, such as Google push notifications (FCM)</string>
+    <string name="acquire_wake_lock">Acquire wake lock</string>
+    <string name="acquire_wake_lock_summary">Hold a partial wake lock while the VPN is running. May increase battery use.</string>
     <string name="menu_route">Routing</string>
     <string name="route_proxy">Proxy</string>
     <string name="route_profile">Select profile…</string>

@@ -44,13 +44,18 @@ class VpnService : BaseVpnService(),
 
     override suspend fun startProcesses() {
         DataStore.vpnService = this
-        // Test build: hold a partial wake lock while the VPN runs so Huawei PG
-        // does not freeze this uid seconds after screen off.
-        if (wakeLock == null) {
-            wakeLock = SagerNet.power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nettest:vpn")
-                .apply { setReferenceCounted(false); acquire() }
-        }
         super.startProcesses() // launch proxy instance
+        if (DataStore.acquireWakeLock) {
+            if (wakeLock == null) {
+                wakeLock = SagerNet.power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nettest:vpn")
+                    .apply { setReferenceCounted(false); acquire() }
+            }
+        } else {
+            wakeLock?.let {
+                if (it.isHeld) it.release()
+                wakeLock = null
+            }
+        }
     }
 
     @Suppress("EXPERIMENTAL_API_USAGE")

@@ -20,6 +20,7 @@ object Key {
     const val INDIVIDUAL = "individual"
     const val METERED_NETWORK = "meteredNetwork"
     const val ALLOW_BYPASS = "allowBypass"
+    const val ACQUIRE_WAKE_LOCK = "acquireWakeLock"
 
     const val SHOW_DIRECT_SPEED = "showDirectSpeed"
     const val SHOW_GROUP_IN_NOTIFICATION = "showGroupInNotification"

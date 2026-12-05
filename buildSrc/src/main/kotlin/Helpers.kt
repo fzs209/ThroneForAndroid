@@ -171,14 +171,12 @@ fun Project.setupApp() {
             }
         }
 
-        // ThroneCore is built for android/arm64, android/arm and android/amd64 only.
+        // Test build: only the arm64-v8a APK is built.
         splits.abi {
             reset()
             isEnable = true
             isUniversalApk = false
-            include("armeabi-v7a")
             include("arm64-v8a")
-            include("x86_64")
         }
 
         flavorDimensions += "vendor"
