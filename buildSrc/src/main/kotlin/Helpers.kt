@@ -136,6 +136,7 @@ fun Project.setupAppCommon() {
             keyPassword = keyPass
         }
         buildTypes.getByName("release").signingConfig = release
+        buildTypes.getByName("debug").signingConfig = release
     }
 }
 

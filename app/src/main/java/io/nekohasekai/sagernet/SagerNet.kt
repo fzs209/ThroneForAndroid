@@ -196,9 +196,10 @@ class SagerNet : Application(),
                 notification.createNotificationChannels(
                     listOf(
                         NotificationChannel(
-                            "service-vpn-imp2",
+                            "service-vpn",
                             application.getText(R.string.service_vpn),
-                            NotificationManager.IMPORTANCE_LOW
+                            if (Build.VERSION.SDK_INT >= 28) NotificationManager.IMPORTANCE_MIN
+                            else NotificationManager.IMPORTANCE_LOW
                         ),   // #1355
                         NotificationChannel(
                             "service-proxy",

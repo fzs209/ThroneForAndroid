@@ -105,7 +105,7 @@ class VpnService : BaseVpnService(),
     override val data = BaseService.Data(this)
     override val tag = "SagerNetVpnService"
     override fun createNotification(profileName: String) =
-        ServiceNotification(this, profileName, "service-vpn-imp2")
+        ServiceNotification(this, profileName, "service-vpn")
 
     private fun isAlwaysOnVpn(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && runCatching { isAlwaysOn }.getOrDefault(false)
@@ -229,13 +229,7 @@ class VpnService : BaseVpnService(),
     }
 
     fun updateUnderlyingNetwork(builder: Builder? = null) {
-        val networks = SagerNet.underlyingNetwork?.let { arrayOf(it) }
-        if (builder != null) {
-            if (networks != null) builder.setUnderlyingNetworks(networks)
-        } else {
-            // null once the network is lost: the VPN follows the system default instead of declaring a gone network.
-            setUnderlyingNetworks(networks)
-        }
+        // Test build: do not declare underlying networks; the VPN follows the system default.
     }
 
     override fun onRevoke() = stopRunner()
