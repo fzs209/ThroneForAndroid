@@ -166,7 +166,7 @@ class ConfigGenerator @JvmOverloads constructor(
 
     /**
      * calculatePrerequisites (:542-745) minus auxiliary endpoints, the DNS-server hijack and extra cores: the exit
-     * check, the Xray decision, the route outbounds, the rule-sets, the DNS site lists and the tun exclusions.
+     * check, the Xray decision, the route outbounds, the rule-sets and the DNS site lists.
      */
     private fun calculatePrerequisites(
         state: BuildState, chains: ChainBuilder, reads: ProfileProvider, profile: Outbound, route: RouteProfile,
@@ -280,21 +280,6 @@ class ConfigGenerator @JvmOverloads constructor(
             if (chains.usesXrayCore(groupProxy)) state.proxyUsesXray = true
         }
 
-        parseSelectorList(route.directIps()) { prefix, value -> if (prefix == "ip:") pre.directIpCidrs.add(value) }
-
-        if (settings.bypassLan) {
-            // sing-tun keeps an excluded range out of the tun entirely, so a rule aimed at one would never fire (#1741).
-            val hijacked = route.hijackedIps(settings.privateRanges)
-            for (saved in settings.privateRanges) {
-                if (saved.isBlank()) continue
-                val range = DnsServers.routeExcludePrefix(saved)
-                if (range.isEmpty()) {
-                    if (settings.vpnMode && !state.forTest) Logs.w("Skipped the Tun private range \"${saved.trim()}\": it is not a valid IP address or CIDR.")
-                    continue
-                }
-                if (hijacked.none { Cidrs.overlap(range, it) }) pre.bypassedPrivateRanges.add(range)
-            }
-        }
     }
 
     /**
@@ -721,10 +706,11 @@ class ConfigGenerator @JvmOverloads constructor(
     }
 
     /**
-     * The tun inbound of :1141-1180 with the Android field set of design §2.4: no interface_name / auto_redirect
-     * (the platform opens the device), per-app package lists instead of uid rules, the opt-in system HTTP proxy handed
-     * to the VpnService builder through `platform.http_proxy`, and an explicit 1.14 `dns_mode`. No `stack`: sing-tun's
-     * default, as on the desktop.
+     * The tun inbound with Husi's Android field set: a fixed address layout the VpnService builder
+     * mirrors from the settings, no route exclusions, per-app lists or platform HTTP proxy (the
+     * builder reads those settings itself), and an explicit 1.14 `dns_mode`. `auto_route` stays on:
+     * this core calls the platform openTun and derives the tun DNS address from it, where Husi's core
+     * callback takes no options and has no counterpart field. No `stack`: sing-tun's default.
      */
     private fun buildTunInbound(state: BuildState): JsonObject {
         val tun = JsonObject()
@@ -732,57 +718,16 @@ class ConfigGenerator @JvmOverloads constructor(
         tun["type"] = "tun"
         tun["auto_route"] = true
         tun["mtu"] = settings.tunMtu
-        tun["strict_route"] = settings.tunStrictRoute
-        state.tunIPv4Cidr = settings.tunIPv4Cidr
-        val address = JsonArray.of(settings.tunIPv4Cidr)
-        if (settings.ipv6Enabled) address.add(settings.tunIPv6Cidr)
+        tun["strict_route"] = false
+        state.tunIPv4Cidr = TUN_IPV4_CIDR
+        val address = JsonArray.of(TUN_IPV4_CIDR)
+        if (settings.ipv6Enabled) address.add(TUN_IPV6_CIDR)
         tun["address"] = address
-        tun["route_exclude_address"] = JsonArray().also { array -> routeExcludeAddresses(state).forEach { array.add(it) } }
-        // hijack (the 1.14 default, spelled out): OpenTun receives the tun's derived DNS address for the VPN builder
-        // and connections to it are hijacked into the DNS module; "disabled" would leave apps on the LAN resolver,
-        // which the bypassed private ranges keep outside the tun (fork docs/configuration/inbound/tun.md, dns_mode).
+        // hijack (the 1.14 default, spelled out): connections to the tun's derived DNS address are
+        // hijacked into the DNS module; "disabled" would leave apps on the LAN resolver, which the
+        // builder's private-range bypass keeps outside the tun (fork docs/configuration/inbound/tun.md, dns_mode).
         tun["dns_mode"] = "hijack"
-        if (settings.perAppEnabled) {
-            val packages = JsonValues.stringArray(settings.perAppPackages.map { it.trim() })
-            if (packages.isNotEmpty()) tun[if (settings.perAppBypass) "exclude_package" else "include_package"] = packages
-        }
-        // ProxyInfo carries no credentials: apps would only get 407 from a mixed inbound with users.
-        if (settings.mixedInboundEnabled && settings.httpProxyEnabled && !settings.mixedAuth) {
-            val httpProxy = jsonObjectOf("enabled" to true, "server" to "127.0.0.1", "server_port" to settings.mixedPort)
-            val bypass = JsonValues.stringArray(settings.httpProxyBypassDomains.map { it.trim() })
-            if (bypass.isNotEmpty()) httpProxy["bypass_domain"] = bypass
-            tun["platform"] = jsonObjectOf("http_proxy" to httpProxy)
-        }
         return tun
-    }
-
-    /**
-     * route_exclude_address (:1158-1178): loopback, broadcast and the bypassed private ranges while the bypass is on,
-     * plus the direct ip_cidr values with enable_tun_routing. Never route_exclude_address_set: the Android tun ignores
-     * address sets (D13). The desktop cuts the tun subnet out only on macOS; Android needs it too, since the tun DNS
-     * address (tun address + 1) lies in 172.16.0.0/12 and an excluded one takes every query out of the tunnel (D13).
-     */
-    private fun routeExcludeAddresses(state: BuildState): List<String> {
-        val pre = state.prerequisites
-        var excluded: List<String> = ArrayList<String>().apply {
-            if (settings.bypassLan) {
-                add("127.0.0.0/8")
-                add("255.255.255.255/32")
-                addAll(pre.bypassedPrivateRanges)
-            }
-            if (settings.enableTunRouting) {
-                // The route rule drops a bare IPv6's zone (Prefixable), so the exclusion must too; anything unparsable fails that rule anyway.
-                for (item in pre.directIpCidrs) {
-                    var text = item.trim()
-                    val zone = text.indexOf('%')
-                    if (zone > 0 && text.substring(0, zone).contains(':') && !text.contains('/')) text = text.substring(0, zone)
-                    DnsServers.routeExcludePrefix(text).takeIf { it.isNotEmpty() }?.let { add(it) }
-                }
-            }
-        }
-        excluded = Cidrs.subtract(excluded, settings.tunIPv4Cidr)
-        if (settings.ipv6Enabled) excluded = Cidrs.subtract(excluded, settings.tunIPv6Cidr)
-        return excluded
     }
 
     /**
@@ -1679,6 +1624,10 @@ class ConfigGenerator @JvmOverloads constructor(
         /** The empty binary rule-set a deferred start begins uncached sets with, relative to the core's working dir. */
         const val EMPTY_RULE_SET_PATH = "empty-rule-set.srs"
         const val EMPTY_SOURCE_RULE_SET_PATH = "empty-rule-set.json"
+
+        /** The tun addresses, fixed as in Husi; the VpnService builder writes the same layout. */
+        const val TUN_IPV4_CIDR = "172.19.0.1/28"
+        const val TUN_IPV6_CIDR = "fdfe:dcba:9876::1/126"
 
         private val SELECTOR_PREFIXES = listOf("ruleset:", "domain:", "suffix:", "keyword:", "regex:", "ip:")
 

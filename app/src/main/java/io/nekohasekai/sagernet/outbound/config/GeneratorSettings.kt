@@ -39,36 +39,13 @@ data class GeneratorSettings(
     /** custom_inbound (SettingsRepo.h:207): a JSON object whose `inbounds` array is appended verbatim. */
     val customInboundJson: String = "",
 
-    // ---- tun (only in VPN mode)
+    // ---- tun (only in VPN mode); the builder writes the rest of the interface layout from the settings
     /** spmode_vpn (SettingsRepo.h:48) <- DataStore.serviceMode == Key.MODE_VPN. */
     val vpnMode: Boolean = false,
-    /** vpn_mtu (SettingsRepo.h:236). */
+    /** vpn_mtu (SettingsRepo.h:236); the builder's MTU is the same setting. */
     val tunMtu: Int = 9000,
-    /** vpn_strict_route (SettingsRepo.h:222-231); always true on Android (no setting). */
-    val tunStrictRoute: Boolean = true,
-    /** vpn_tun_ipv4_cidr (SettingsRepo.h:240). */
-    val tunIPv4Cidr: String = "172.19.0.1/24",
-    /** vpn_tun_ipv6_cidr (SettingsRepo.h:241). */
-    val tunIPv6Cidr: String = "fdfe:dcba:9876::1/96",
-    /** vpn_ipv6 (SettingsRepo.h:239). */
+    /** vpn_ipv6 (SettingsRepo.h:239): off is the IPv4-only layout, on adds the IPv6 address. */
     val ipv6Enabled: Boolean = false,
-    /** !disable_private_range_bypass (SettingsRepo.h:238). */
-    val bypassLan: Boolean = true,
-    /** vpn_private_ranges (SettingsRepo.h:239, defaultTunPrivateRanges); a range a non-direct rule targets stays in the tun. */
-    val privateRanges: List<String> = DEFAULT_PRIVATE_RANGES,
-    /** DataStore.proxyApps: whether [perAppPackages] is applied at all. */
-    val perAppEnabled: Boolean = false,
-    /** DataStore.bypass: true excludes the listed packages from the tun (`exclude_package`), false routes only them (`include_package`). */
-    val perAppBypass: Boolean = true,
-    /** DataStore.individual split on newlines; the caller adds or removes its own package as it sees fit. */
-    val perAppPackages: List<String> = emptyList(),
-    /**
-     * DataStore.appendHttpProxy (Android-only, off by default): `platform.http_proxy` points the VPN's system HTTP
-     * proxy (VpnService.openTun) at the mixed inbound, only while that inbound is on and has no [mixedAuth].
-     */
-    val httpProxyEnabled: Boolean = false,
-    /** platform.http_proxy.bypass_domain <- DataStore.httpProxyBypass split on newlines. */
-    val httpProxyBypassDomains: List<String> = emptyList(),
 
     // ---- dns (SettingsRepo.h:179-197, :296); the RouteDns members come from RouteDns::Current
     /** remote_dns: comma-separated addresses in the desktop syntax (DnsServers.splitDnsAddresses, buildDnsObj). */
@@ -111,8 +88,6 @@ data class GeneratorSettings(
     val adblockEnable: Boolean = false,
     /** enable_dns_routing (SettingsRepo.h:189): DNS rules for the route profile's direct and proxy sites. */
     val enableDnsRouting: Boolean = true,
-    /** enable_tun_routing (SettingsRepo.h:222): the route profile's direct ip_cidr values bypass the tun. */
-    val enableTunRouting: Boolean = false,
     /** enable_stats (SettingsRepo.h:118): route.find_process and the api service. */
     val trafficStats: Boolean = true,
     /**
@@ -177,13 +152,6 @@ data class GeneratorSettings(
     val mixedListen: String get() = inboundAddress
 
     companion object {
-        /** defaultTunPrivateRanges (SettingsRepo.h:18-21). */
-        @JvmField
-        val DEFAULT_PRIVATE_RANGES: List<String> = listOf(
-            "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4",
-            "fc00::/7", "fe80::/10", "ff00::/8",
-        )
-
         /** A newline separated DataStore list (individual, httpProxyBypass) with blanks and `#` comments dropped. */
         @JvmStatic
         fun splitLines(text: String): List<String> =

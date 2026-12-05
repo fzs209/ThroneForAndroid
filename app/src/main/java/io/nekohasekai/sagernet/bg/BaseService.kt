@@ -590,17 +590,16 @@ class BaseService {
         var upstreamInterfaceName: String?
 
         suspend fun preInit() {
-            // Tracks the underlying network for VpnService.setUnderlyingNetworks only; the
-            // "reset on network change" switch is applied by NativeInterface's monitor callback.
+            // Tracks the underlying network for the local resolver and Wi-Fi state; the core's
+            // default-interface updates go through NativeInterface's monitor callback. The VPN
+            // builder declares no underlying networks (VpnService.openTun).
             DefaultNetworkListener.start(this) { network ->
                 if (network == null) {
                     SagerNet.underlyingNetwork = null
-                    DataStore.vpnService?.updateUnderlyingNetwork()
                     return@start
                 }
                 SagerNet.connectivity.getLinkProperties(network)?.also { link ->
                     SagerNet.underlyingNetwork = network
-                    DataStore.vpnService?.updateUnderlyingNetwork()
                     val oldName = upstreamInterfaceName
                     if (oldName != link.interfaceName) {
                         Logs.d("Network changed: $oldName -> ${link.interfaceName}")

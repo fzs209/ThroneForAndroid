@@ -3,22 +3,23 @@ package io.nekohasekai.sagernet.bg
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.IpPrefix
 import android.net.ProxyInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
+import io.nekohasekai.sagernet.database.RouteDnsSettings
+import io.nekohasekai.sagernet.database.RouteManager
 import io.nekohasekai.sagernet.ktx.*
+import io.nekohasekai.sagernet.outbound.config.GeneratorSettings
+import io.nekohasekai.sagernet.route.OutboundIds
+import io.nekohasekai.sagernet.route.RouteRule
 import io.nekohasekai.sagernet.ui.VpnRequestActivity
+import io.nekohasekai.sagernet.utils.PackageCache
 import io.nekohasekai.sagernet.utils.PlatformNotifications
-import io.throneproj.mobile.Mobile
-import io.throneproj.mobile.RoutePrefix
-import io.throneproj.mobile.RoutePrefixIterator
-import io.throneproj.mobile.StringIterator
 import io.throneproj.mobile.TunOptions
-import java.net.InetAddress
+import java.util.regex.PatternSyntaxException
 import android.net.VpnService as BaseVpnService
 
 class VpnService : BaseVpnService(),
@@ -29,10 +30,11 @@ class VpnService : BaseVpnService(),
         const val PRIVATE_VLAN4_CLIENT = "172.19.0.1"
         const val PRIVATE_VLAN4_ROUTER = "172.19.0.2"
         const val FAKEDNS_VLAN4_CLIENT = "198.18.0.0"
+        const val FAKEDNS_VLAN6_CLIENT = "2001:db8::"
         const val PRIVATE_VLAN6_CLIENT = "fdfe:dcba:9876::1"
         const val PRIVATE_VLAN6_ROUTER = "fdfe:dcba:9876::2"
 
-        // Husi's app-written route list for the builder-layout test build.
+        // Husi's app-written route list: every public IPv4 range, so the private ranges stay outside the VPN.
         val HUSI_PRIVATE_ROUTES = listOf(
             "1.0.0.0/8",
             "2.0.0.0/7",
@@ -253,72 +255,75 @@ class VpnService : BaseVpnService(),
         override fun getLocalizedMessage() = getString(R.string.reboot_required)
     }
 
-    // The generated tun inbound is the only source of truth for the interface layout.
+    // The builder is written from the app settings, as in Husi: the core callback signature carries
+    // TunOptions (the core is an external AAR), but its layout fields no longer decide the interface.
+    @Suppress("UNUSED_PARAMETER")
     fun openTun(options: TunOptions): Int {
         if (prepare(this) != null) error("android: missing VPN permission")
+        val ipv6 = DataStore.vpnIpv6
         val builder = Builder()
             .setConfigureIntent(SagerNet.configureIntent(this))
             .setSession(getString(R.string.app_name))
-            .setMtu(options.getMTU())
+            .setMtu(DataStore.vpnMtu)
 
-        // Test build: mirror Husi's app-written VPN layout instead of the core-provided route ranges.
         builder.addAddress(PRIVATE_VLAN4_CLIENT, 30)
-        val hasInet6Address = options.getInet6Address().hasNext()
-        if (hasInet6Address) builder.addAddress(PRIVATE_VLAN6_CLIENT, 126)
+        builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
+        if (ipv6) {
+            builder.addAddress(PRIVATE_VLAN6_CLIENT, 126)
+            builder.addDnsServer(PRIVATE_VLAN6_ROUTER)
+        }
 
-        if (options.getAutoRoute()) {
-            if (options.getDNSMode().value != Mobile.DNSModeDisabled) {
-                builder.addDnsServer(PRIVATE_VLAN4_ROUTER)
-                if (hasInet6Address) builder.addDnsServer(PRIVATE_VLAN6_ROUTER)
-            }
-            HUSI_PRIVATE_ROUTES.forEach { cidr ->
+        if (!DataStore.disablePrivateRangeBypass) {
+            for (cidr in HUSI_PRIVATE_ROUTES) {
                 builder.addRoute(cidr.substringBefore("/"), cidr.substringAfter("/").toInt())
             }
             builder.addRoute(PRIVATE_VLAN4_ROUTER, 32)
-            builder.addRoute(FAKEDNS_VLAN4_CLIENT, 15)
-            if (hasInet6Address) builder.addRoute("2000::", 3)
+            // The fakeip ranges the generated config uses (ConfigGenerator's dns-fake server).
+            val dns = RouteDnsSettings.current().first
+            if (dns.fakeDns) {
+                builder.addRoute(FAKEDNS_VLAN4_CLIENT, 15)
+                if (ipv6 && !dns.fakeIpDisableIpv6) builder.addRoute(FAKEDNS_VLAN6_CLIENT, 32)
+            }
+            if (ipv6) builder.addRoute("2000::", 3)
+        } else {
+            builder.addRoute("0.0.0.0", 0)
+            if (ipv6) builder.addRoute("::", 0)
         }
 
-        // Without the mixed inbound the app's own proxied requests (subscriptions, downloads) count on the tun
-        // carrying them, so the per-app lists never leave this app outside (HTTPRequestHelper RequestUsesMixedInbound).
-        val keepSelf = DataStore.mixedInboundDisabled
-        val includePackage = options.getIncludePackage()
-        if (includePackage.hasNext()) {
-            val added = includePackage.toList().count {
+        if (DataStore.proxyApps) {
+            val bypass = DataStore.bypass
+            val apps = GeneratorSettings.splitLines(DataStore.individual).toMutableSet()
+            // Rules matching an app only work if that app's traffic enters the VPN.
+            val ruleApps = ruleApps()
+            if (bypass) apps.removeAll(ruleApps) else apps.addAll(ruleApps)
+            // This app always uses the VPN in allow mode and is never disallowed in bypass mode; without
+            // the mixed inbound its own proxied requests (subscriptions, downloads) count on the tun
+            // carrying them (HTTPRequestHelper RequestUsesMixedInbound).
+            apps.remove(packageName)
+            if (!bypass) apps.add(packageName)
+            for (app in apps) {
                 try {
-                    builder.addAllowedApplication(it)
-                    true
-                } catch (_: PackageManager.NameNotFoundException) {
-                    false
-                }
-            }
-            // None of the chosen apps is installed: an empty allow list would capture every app instead of none.
-            if (added == 0 || keepSelf) builder.addAllowedApplication(packageName)
-        }
-        val excludePackage = options.getExcludePackage()
-        if (excludePackage.hasNext()) {
-            excludePackage.toList().forEach {
-                if (keepSelf && it == packageName) return@forEach
-                try {
-                    builder.addDisallowedApplication(it)
+                    if (bypass) builder.addDisallowedApplication(app) else builder.addAllowedApplication(app)
                 } catch (_: PackageManager.NameNotFoundException) {
                 }
             }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && options.isHTTPProxyEnabled()) {
+        // ProxyInfo carries no credentials: apps would only get 407 from a mixed inbound with users.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && DataStore.appendHttpProxy &&
+            !DataStore.mixedInboundDisabled && !DataStore.inboundAuth
+        ) {
             builder.setHttpProxy(
                 ProxyInfo.buildDirectProxy(
-                    options.getHTTPProxyServer(),
-                    options.getHTTPProxyServerPort(),
-                    options.getHTTPProxyBypassDomain().toList().filter { it.isNotBlank() },
+                    "127.0.0.1",
+                    DataStore.inboundSocksPort,
+                    GeneratorSettings.splitLines(DataStore.httpProxyBypass),
                 )
             )
         }
 
         // Apps may then bind sockets to the underlying network themselves; FCM does this for its push channel.
         if (DataStore.allowBypass) builder.allowBypass()
-        updateUnderlyingNetwork(builder)
         metered = DataStore.meteredNetwork
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(metered)
         val connection = builder.establish() ?: throw NullConnectionException()
@@ -326,8 +331,44 @@ class VpnService : BaseVpnService(),
         return connection.fd
     }
 
-    fun updateUnderlyingNetwork(builder: Builder? = null) {
-        // Test build: do not declare underlying networks; the VPN follows the system default.
+    /**
+     * The apps the running route profile matches by package name or package-name regex, from rules that
+     * are neither disabled nor inverted and do not route direct (a direct rule needs no tun entry, as in
+     * Husi's ruleApps). Empty for a custom full config, which has no route profile.
+     */
+    private fun ruleApps(): Set<String> {
+        val routeId = DataStore.runningRouteId
+        if (routeId <= 0L) return emptySet()
+        val rules = RouteManager.get(routeId)?.rules ?: return emptySet()
+        val names = LinkedHashSet<String>()
+        val regexes = ArrayList<String>()
+        for (rule in rules) {
+            if (rule.disabled || rule.invert) continue
+            val action = rule.effectiveAction()
+            if ((action == "route" || action == "bypass") && rule.outbound_id == OutboundIds.DIRECT) continue
+            for (name in rule.package_name) {
+                val pkg = name.trim()
+                if (pkg.isNotEmpty() && pkg != RouteRule.UNKNOWN_PACKAGE) names.add(pkg)
+            }
+            for (regex in rule.package_name_regex) {
+                val text = regex.trim()
+                if (text.isNotEmpty()) regexes.add(text)
+            }
+        }
+        if (regexes.isEmpty()) return names
+        val compiled = regexes.mapNotNull { text ->
+            try {
+                Regex(text)
+            } catch (e: PatternSyntaxException) {
+                Logs.w("Skip invalid package name regex: $text", e)
+                null
+            }
+        }
+        if (compiled.isEmpty()) return names
+        for (app in PackageCache.snapshot().installedPackages.keys) {
+            if (compiled.any { it.containsMatchIn(app) }) names.add(app)
+        }
+        return names
     }
 
     override fun onRevoke() = stopRunner()
@@ -337,14 +378,4 @@ class VpnService : BaseVpnService(),
         super.onDestroy()
         data.binder.close()
     }
-}
-
-private inline fun RoutePrefixIterator.forEach(block: (RoutePrefix) -> Unit) {
-    while (hasNext()) block(next())
-}
-
-private fun StringIterator.toList(): List<String> {
-    val values = ArrayList<String>()
-    while (hasNext()) values.add(next())
-    return values
 }

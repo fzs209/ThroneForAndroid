@@ -106,12 +106,6 @@ internal class Prerequisites {
     /** The direct / proxy rules that depend on the network, in rule order: (DNS server tag, network conditions, sites). */
     val conditionalDns = ArrayList<Triple<String, JsonObject, DomainSelectors>>()
 
-    /** The `ip:` values of the route -> direct rules; they bypass the tun only with enable_tun_routing. */
-    val directIpCidrs = ArrayList<String>()
-
-    /** vpn_private_ranges minus every range a non-direct rule takes away from direct (#1741). */
-    val bypassedPrivateRanges = ArrayList<String>()
-
     /** -1 proxy, -2 direct, -5 warp-bypass (proxy without WARP) and every route outbound profile id -> its `route-<n>` tag. */
     val outboundMap = HashMap<Long, String>()
 

@@ -26,8 +26,8 @@ import java.util.concurrent.Executors
  * DataStore -> the config generator's settings and build-time globals, and RouteManager / the profile tables -> its
  * routing input. The UI process (config export) and the :bg process (running instances, URL / speed tests) map them
  * identically, except that only :bg, where the core is loaded, lets the core check auto-selector members.
- * Every desktop key maps onto the field that names it; the Android-only inputs are the service mode, the per-app
- * lists and the system HTTP proxy switch and bypass list.
+ * Every desktop key maps onto the field that names it; the Android-only input is the service mode.
+ * The per-app lists and the system HTTP proxy settings are read by the VpnService builder directly.
  */
 object SettingsMapper {
 
@@ -76,18 +76,7 @@ object SettingsMapper {
             customInboundJson = DataStore.customInbound,
             vpnMode = DataStore.serviceMode == Key.MODE_VPN,
             tunMtu = DataStore.vpnMtu,
-            // strict_route is fixed on Android (decision D7).
-            tunStrictRoute = true,
-            tunIPv4Cidr = DataStore.vpnTunIpv4Cidr,
-            tunIPv6Cidr = DataStore.vpnTunIpv6Cidr,
             ipv6Enabled = DataStore.vpnIpv6,
-            bypassLan = !DataStore.disablePrivateRangeBypass,
-            privateRanges = DataStore.vpnPrivateRanges,
-            perAppEnabled = DataStore.proxyApps,
-            perAppBypass = DataStore.bypass,
-            perAppPackages = GeneratorSettings.splitLines(DataStore.individual),
-            httpProxyEnabled = DataStore.appendHttpProxy,
-            httpProxyBypassDomains = GeneratorSettings.splitLines(DataStore.httpProxyBypass),
             remoteDns = routeDns.remoteDns,
             remoteDnsDisableIpv6 = routeDns.remoteDnsDisableIpv6,
             directDns = routeDns.directDns,
@@ -111,7 +100,6 @@ object SettingsMapper {
             rulesetMirror = DataStore.rulesetMirror,
             adblockEnable = DataStore.adblockEnable,
             enableDnsRouting = routeDns.enableDnsRouting,
-            enableTunRouting = DataStore.enableTunRouting,
             trafficStats = DataStore.enableStats,
             apiPort = DataStore.coreBoxApiPort,
             apiSecret = DataStore.coreBoxApiSecret,
