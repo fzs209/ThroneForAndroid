@@ -7,6 +7,7 @@ import android.net.IpPrefix
 import android.net.ProxyInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import io.nekohasekai.sagernet.*
 import io.nekohasekai.sagernet.database.DataStore
 import io.nekohasekai.sagernet.ktx.*
@@ -35,12 +36,20 @@ class VpnService : BaseVpnService(),
 
     var conn: ParcelFileDescriptor? = null
 
+    private var wakeLock: PowerManager.WakeLock? = null
+
     private var metered = false
 
     override var upstreamInterfaceName: String? = null
 
     override suspend fun startProcesses() {
         DataStore.vpnService = this
+        // Test build: hold a partial wake lock while the VPN runs so Huawei PG
+        // does not freeze this uid seconds after screen off.
+        if (wakeLock == null) {
+            wakeLock = SagerNet.power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nettest:vpn")
+                .apply { setReferenceCounted(false); acquire() }
+        }
         super.startProcesses() // launch proxy instance
     }
 
@@ -70,6 +79,10 @@ class VpnService : BaseVpnService(),
             } else if (cleanupError !== error) {
                 cleanupError?.addSuppressed(error)
             }
+        }
+        wakeLock?.let {
+            if (it.isHeld) it.release()
+            wakeLock = null
         }
         Logs.i(
             "VpnLifecycleTrace stage=kill done hasCleanupError=${cleanupError != null}"

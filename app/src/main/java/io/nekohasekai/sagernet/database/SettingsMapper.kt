@@ -77,7 +77,7 @@ object SettingsMapper {
             vpnMode = DataStore.serviceMode == Key.MODE_VPN,
             tunMtu = DataStore.vpnMtu,
             // strict_route is fixed on Android (decision D7).
-            tunStrictRoute = false,
+            tunStrictRoute = true,
             tunIPv4Cidr = DataStore.vpnTunIpv4Cidr,
             tunIPv6Cidr = DataStore.vpnTunIpv6Cidr,
             ipv6Enabled = DataStore.vpnIpv6,
