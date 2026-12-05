@@ -716,9 +716,7 @@ class ConfigGenerator @JvmOverloads constructor(
         val tun = JsonObject()
         tun["tag"] = Tags.TUN_IN
         tun["type"] = "tun"
-        tun["auto_route"] = true
         tun["mtu"] = settings.tunMtu
-        tun["strict_route"] = false
         state.tunIPv4Cidr = TUN_IPV4_CIDR
         val address = JsonArray.of(TUN_IPV4_CIDR)
         if (settings.ipv6Enabled) address.add(TUN_IPV6_CIDR)
