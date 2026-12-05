@@ -1,0 +1,24 @@
+name: Test build (package rename)
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/package-rename
+jobs:
+  build:
+    name: Debug build with renamed package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build
+        uses: ./.github/actions/android-build
+        with:
+          tasks: app:assembleOssDebug
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ThroneTest-debug
+          path: app/build/outputs/apk/oss/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
